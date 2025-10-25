@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>VFF Universal v3.1e LITE — Volume • Event • Accum Zone</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icons/icon-192.png">
+<style>
+:root{--bg:#f8fafc;--card:#fff;--ink:#0f172a;--line:#e5e7eb;--muted:#64748b;}
+*{box-sizing:border-box} body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;background:var(--bg);color:var(--ink)}
+.container{max-width:1100px;margin:0 auto;padding:16px}
+h1{font-size:22px;margin:0 0 8px}
+.lead{color:#475569;margin:0 0 16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;box-shadow:0 1px 8px rgba(0,0,0,.05);padding:12px;margin:10px 0}
+.row{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
+.label{font-size:12px;color:var(--muted);margin-bottom:4px;display:block}
+.input,select{width:100%;padding:10px;border:1px solid var(--line);border-radius:10px;font-size:14px;background:#fff}
+.kpi{background:#f8fafc;border:1px solid var(--line);border-radius:12px;padding:10px}
+.kpi .title{font-size:12px;color:#6b7280}.kpi .val{font-weight:800}
+.flex{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.chip{padding:6px 10px;border-radius:999px;border:1px solid var(--line);background:#fff;font-size:12px;cursor:pointer}
+.chip.active{background:#0f172a;color:#fff;border-color:#0f172a}
+.badge{display:inline-block;padding:4px 8px;border-radius:999px;border:1px solid var(--line);font-size:12px;background:#e5e7eb}
+.btn{padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:#0f172a;color:#fff;font-weight:700;cursor:pointer}
+.btn.ghost{background:#f1f5f9;color:#0f172a}
+.note{font-size:12px;color:#334155;padding:8px;background:#f1f5f9;border:1px solid var(--line);border-radius:10px;margin-top:8px}
+.hr{height:1px;background:#e5e7eb;margin:12px 0}
+.title-input{font-size:18px;font-weight:800;border:none;border-bottom:1px dashed var(--line);background:transparent;padding:4px 0;width:100%}
+.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.small{font-size:11px;color:#64748b}
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>VFF Universal v3.1e LITE — Volume • Event • Accum Zone (5 Emiten)</h1>
+  <p class="lead">Versi LITE tanpa CDN/React (anti halaman putih). Isi data → kalkulasi langsung di perangkat. Data auto-save.</p>
+  <div id="wrap"></div>
+</div>
+
+<script>
+function $(q,root=document){return root.querySelector(q)}
+function el(tag,props={},...kids){const n=document.createElement(tag);Object.assign(n,props);kids.forEach(k=>n.append(k));return n}
+function toDec(s){ if(s==null)return NaN; const v=(''+s).trim().toLowerCase().replace(/,/g,'.'); let m=1,core=v; if(/k$/.test(v)){m=1e3;core=v.slice(0,-1)} if(/m$/.test(v)){m=1e6;core=v.slice(0,-1)} if(/b$/.test(v)){m=1e9;core=v.slice(0,-1)} const num=parseFloat(core); return isFinite(num)? num*m : NaN; }
+function fmt(n,d=2){return (n==null||!isFinite(n))?'-':n.toLocaleString(undefined,{maximumFractionDigits:d})}
+function calcFF(total, ffPct, volLembar){ const ffShares=(total||0)*((ffPct||0)/100); const ratioPct=ffShares>0? (volLembar/ffShares)*100 : NaN; return {ffShares, ratioPct}; }
+function classifyVolumePhase(ratioPct, v10x, v20x, dPrice){
+  if(!isFinite(ratioPct)) return '—';
+  if(ratioPct>=0.45 && (v10x>=2.2 || v20x>=2.2) && dPrice<0) return 'Distribusi Berat';
+  if(ratioPct>=0.22 && (v10x>=1.6 || v20x>=1.6) && dPrice<0) return 'Distribusi Mulai';
+  if(ratioPct>=0.22 && (v10x>=1.6 || v20x>=1.6) && dPrice>0) return 'Akumulasi Aktif';
+  if(ratioPct>=0.06 && (v10x>=0.8 || v20x>=0.8)) return 'Awal Akumulasi';
+  return 'Tenang / Konsolidasi';
+}
+function araArbIndicator(dPrice, v20x){
+  if(!isFinite(dPrice) || !isFinite(v20x)) return null;
+  if(dPrice >= 7 && v20x >= 1.2) return {type:'ARA', text:'Mark-Up (ARA) – Momentum only'};
+  if(dPrice <= -7 && v20x >= 2.5) return {type:'ARB_CAP', text:'Mark-Down (ARB) – Kapitulasi • Cicil masuk'};
+  if(dPrice <= -7 && v20x >= 1.2) return {type:'ARB', text:'Mark-Down (ARB) – Akumulasi awal'};
+  return null;
+}
+function probFrom(volPhase,status){
+  let base=0.7;
+  if(volPhase==='Tenang / Konsolidasi') base=0.78;
+  if(volPhase==='Awal Akumulasi') base=0.83;
+  if(volPhase==='Akumulasi Aktif') base=0.88;
+  if(volPhase==='Distribusi Mulai') base=0.62;
+  if(volPhase==='Distribusi Berat') base=0.48;
+  if(status==='Mark Up') base-=0.08;
+  if(status==='Mark Down') base+=0.06;
+  return Math.max(0.35, Math.min(0.95, base));
+}
+const KEY='vff_universal_v3_1e_lite_5';
+function load(){ try{ const j=localStorage.getItem(KEY); if(j) return JSON.parse(j) }catch(e){} return Array.from({length:5},()=>({})) }
+function save(data){ try{ localStorage.setItem(KEY, JSON.stringify(data)); }catch(e){} }
+
+function UnitRow(title, defaultUnit, defaultScale){
+  const wrap=el('div',{}, el('label',{className:'label',textContent:title}));
+  const chips=el('div',{className:'flex'});
+  const uL=el('span',{className:'chip'},'Lembar');
+  const uT=el('span',{className:'chip'},'Lot');
+  const s1=el('span',{className:'chip'},'×1');
+  const sK=el('span',{className:'chip'},'×K');
+  const sM=el('span',{className:'chip'},'×M');
+  const sB=el('span',{className:'chip'},'×B');
+  [uL,uT,s1,sK,sM,sB].forEach(c=>chips.append(c));
+  const input=el('input',{className:'input',placeholder:'mis. 24.5'});
+  const hint=el('div',{className:'small'},'Terbaca: —');
+  wrap.append(chips,input,hint);
+  let unit=defaultUnit||'lembar', scale=defaultScale||'M';
+  function setActive(){
+    [uL,uT,s1,sK,sM,sB].forEach(c=>c.classList.remove('active'));
+    (unit==='lembar'?uL:uT).classList.add('active');
+    ({'1':s1,'K':sK,'M':sM,'B':sB}[scale]).classList.add('active');
+    calcHint();
+  }
+  function calcHint(){
+    const base=toDec(input.value); let lembar=isFinite(base)? base:NaN;
+    if(scale==='K') lembar*=1e3; if(scale==='M') lembar*=1e6; if(scale==='B') lembar*=1e9;
+    if(unit==='lot' && isFinite(lembar)) lembar*=100;
+    hint.textContent=isFinite(lembar)? `Terbaca: ${lembar.toLocaleString()} lembar (${unit} ×${scale})` : 'Terbaca: —';
+  }
+  uL.onclick=()=>{unit='lembar'; setActive()}; uT.onclick=()=>{unit='lot'; setActive()};
+  s1.onclick=()=>{scale='1'; setActive()}; sK.onclick=()=>{scale='K'; setActive()};
+  sM.onclick=()=>{scale='M'; setActive()}; sB.onclick=()=>{scale='B'; setActive()};
+  input.oninput=calcHint;
+  setActive();
+  return {wrap, getValue(){ 
+    let v=toDec(input.value); if(!isFinite(v)) return NaN;
+    if(scale==='K') v*=1e3; if(scale==='M') v*=1e6; if(scale==='B') v*=1e9;
+    if(unit==='lot') v*=100; return v;
+  }, set(val){input.value=val||''; calcHint();}, export(){return {text:input.value,unit,scale}}, import(o){if(o){unit=o.unit||unit;scale=o.scale||scale;input.value=o.text||''; setActive();}} };
+}
+
+function TickerCard(idx, data, onChange){
+  const card=el('div',{className:'card'});
+  const title=el('input',{className:'title-input',placeholder:'TICKER',value:data.ticker||''});
+  card.append(title);
+  const grid=el('div',{className:'row'}); card.append(grid);
+
+  const total=el('div'); total.append(el('label',{className:'label',textContent:'Total Saham Beredar (lembar)'}));
+  const totalI=el('input',{className:'input',placeholder:'mis. 1.6B',value:data.total||''}); total.append(totalI, el('div',{className:'small',id:'totalHint'+idx},'Terbaca: —')); grid.append(total);
+  const ff=el('div'); ff.append(el('label',{className:'label',textContent:'Free Float (%)'}));
+  const ffI=el('input',{className:'input',placeholder:'mis. 29.6',value:data.ff||''}); ff.append(ffI); grid.append(ff);
+
+  const volRow=UnitRow('Volume Hari Ini (Broker Summary)','lot','K'); grid.append(volRow.wrap);
+  const a10Row=UnitRow('Avg Vol 10H (Chart)','lembar','M'); grid.append(a10Row.wrap);
+  const a20Row=UnitRow('Avg Vol 20H (Chart)','lembar','M'); grid.append(a20Row.wrap);
+
+  const prev=el('div'); prev.append(el('label',{className:'label',textContent:'Harga Kemarin'}));
+  const prevI=el('input',{className:'input',placeholder:'mis. 230',value:data.prev||''}); prev.append(prevI); grid.append(prev);
+  const today=el('div'); today.append(el('label',{className:'label',textContent:'Harga Hari Ini'}));
+  const todayI=el('input',{className:'input',placeholder:'mis. 238',value:data.today||''}); today.append(todayI); grid.append(today);
+
+  const eventSel=el('div'); eventSel.append(el('label',{className:'label',textContent:'Jenis Event (opsional)'}));
+  const eventI=el('select',{className:'input'});
+  [['NONE','— Tidak ada / Momentum Mode —'],['RI','Right Issue / OWK / PUT'],['AKUISISI','Akuisisi / Backdoor'],['MTO','MTO / Tender Offer'],['RUPSLB','RUPSLB'],['MERGER','Merger / Spin-off'],['BUYBACK','Buyback / Dividen Spesial'],['LAINNYA','Lainnya']].forEach(([v,t])=>eventI.append(el('option',{value:v,textContent:t})));
+  eventI.value=data.event||'NONE'; eventSel.append(eventI); grid.append(eventSel);
+
+  const dateSel=el('div'); dateSel.append(el('label',{className:'label',textContent:'Tanggal Event (opsional)'}));
+  const dateI=el('input',{className:'input',type:'date',value:data.date||''}); dateSel.append(dateI, el('div',{className:'small'},'Jika kosong → Momentum Mode')); grid.append(dateSel);
+
+  const kpis=el('div',{className:'row'}); card.append(kpis);
+  const kFF=el('div',{className:'kpi'}); kFF.append(el('div',{className:'title',textContent:'FF (lembar)'}), el('div',{className:'val',id:'ff'+idx},'-')); kpis.append(kFF);
+  const kRatio=el('div',{className:'kpi'}); kRatio.append(el('div',{className:'title',textContent:'Rasio Vol / FF'}), el('div',{className:'val',id:'ratio'+idx},'-')); kpis.append(kRatio);
+  const kV20=el('div',{className:'kpi'}); kV20.append(el('div',{className:'title',textContent:'Vol vs Avg20'}), el('div',{className:'val',id:'v20x'+idx},'-')); kpis.append(kV20);
+  const kDH=el('div',{className:'kpi'}); kDH.append(el('div',{className:'title',textContent:'Δ Harga (hari ini)'}), el('div',{className:'val',id:'dprice'+idx},'-')); kpis.append(kDH);
+
+  const araBox=el('div',{id:'ara'+idx}); card.append(araBox);
+
+  const phases=el('div',{className:'grid3'}); card.append(phases);
+  const pVol=el('div',{className:'card'}); pVol.append(el('div',{className:'label',textContent:'Fase Volume'}), el('div',{id:'pvol'+idx,style:'font-weight:800'},'-')); phases.append(pVol);
+  const pTech=el('div',{className:'card'}); pTech.append(el('div',{className:'label',textContent:'Fase Teknis'}), el('div',{id:'ptech'+idx,style:'font-weight:800'},'Netral')); phases.append(pTech);
+  const pAct=el('div',{className:'card'}); pAct.append(el('div',{className:'label',textContent:'Saran Aksi'}), el('div',{id:'act'+idx,style:'font-weight:800'},'HOLD')); phases.append(pAct);
+
+  const zone=el('div',{className:'card'});
+  const modeRow=el('div',{className:'flex'});
+  const proBtn=el('button',{className:'btn'},'Pro (MA20/ATR)');
+  const simpBtn=el('button',{className:'btn ghost'},'Simple (tanpa ATR)');
+  modeRow.append(proBtn,simpBtn); zone.append(modeRow);
+  let proMode=true;
+  const zr=el('div',{className:'row',style:'margin-top:8px'});
+  const ma10D=el('div'); ma10D.append(el('label',{className:'label',textContent:'MA10 Harga (opsional)'}), el('input',{className:'input',id:'ma10'+idx,placeholder:'mis. 15',value:data.ma10||''}));
+  const ma20D=el('div'); ma20D.append(el('label',{className:'label',textContent:'MA20 Harga (wajib utk Pro)'}), el('input',{className:'input',id:'ma20'+idx,placeholder:'mis. 230',value:data.ma20||''}));
+  const atrD=el('div'); atrD.append(el('label',{className:'label',textContent:'ATR14 (opsional)'}), el('input',{className:'input',id:'atr'+idx,placeholder:'mis. 2',value:data.atr||''}));
+  const multD=el('div'); multD.append(el('label',{className:'label',textContent:'Multiplier Bawah/Atas (ATR)'}),
+    el('div',{className:'flex'},
+      el('input',{className:'input',id:'mulL'+idx,value:data.mulL||'1.2'}),
+      el('input',{className:'input',id:'mulU'+idx,value:data.mulU||'0.3'})
+    ));
+  zr.append(ma10D,ma20D,atrD,multD); zone.append(zr);
+  const zOut=el('div',{className:'note',id:'zout'+idx},'Zona: -'); zone.append(zOut);
+  card.append(zone);
+
+  function recalc(){
+    const totalV=toDec(totalI.value); $('#totalHint'+idx).textContent = isFinite(totalV)? 'Terbaca: '+totalV.toLocaleString()+' lembar' : 'Terbaca: —';
+    const ffPct=parseFloat((''+ffI.value).replace(',','.'));
+    const vol=volRow.getValue(); const a10=a10Row.getValue(); const a20=a20Row.getValue();
+    const prevV=parseFloat((''+prevI.value).replace(',','.')); const todayV=parseFloat((''+todayI.value).replace(',','.'));
+    const {ffShares, ratioPct}=calcFF(totalV,ffPct,vol);
+    const v10x = a10>0 ? vol/a10 : NaN; const v20x = a20>0 ? vol/a20 : NaN;
+    const dPrice=(isFinite(prevV)&&prevV>0&&isFinite(todayV))? ((todayV-prevV)/prevV)*100 : NaN;
+    $('#ff'+idx).textContent=fmt(ffShares,0); $('#ratio'+idx).textContent=isFinite(ratioPct)? fmt(ratioPct,2)+'%':'-';
+    $('#v20x'+idx).textContent=isFinite(v20x)? fmt(v20x,2)+'×':'-'; $('#dprice'+idx).textContent=isFinite(dPrice)? fmt(dPrice,2)+'%':'-';
+    let volPhase=classifyVolumePhase(ratioPct,v10x,v20x,dPrice);
+    const ara=araArbIndicator(dPrice,v20x);
+    const araBox = $('#ara'+idx); araBox.innerHTML=''; if(ara){ const b=el('div',{className:'note'}, (ara.type==='ARA'?'🚀 ':'🧲 ')+ara.text); araBox.append(b); if(ara.type==='ARB_CAP') volPhase='Akumulasi Aktif';}
+    $('#pvol'+idx).textContent=volPhase;
+    let action='HOLD';
+    if(volPhase==='Akumulasi Aktif') action='BUY Agresif';
+    if(volPhase==='Awal Akumulasi') action='BUY Kecil';
+    if(volPhase==='Distribusi Mulai') action='CICIL JUAL';
+    if(volPhase==='Distribusi Berat') action='KELUAR';
+    $('#act'+idx).textContent=action;
+
+    const ma20=parseFloat($('#ma20'+idx).value.replace(',','.'));
+    const atr=parseFloat($('#atr'+idx).value.replace(',','.'));
+    const mulL=parseFloat($('#mulL'+idx).value.replace(',','.'))||1.2;
+    const mulU=parseFloat($('#mulU'+idx).value.replace(',','.'))||0.3;
+    let status='Netral';
+    if(isFinite(todayV)&&isFinite(ma20)&&isFinite(v20x)){
+      if(todayV>ma20 && v20x>=1.5) status='Mark Up';
+      else if(todayV<ma20 && v20x>=1.5) status='Mark Down';
+    }
+    if(volPhase.startsWith('Distribusi')){ zOut.textContent='⚠️ Fase distribusi — zona akumulasi disembunyikan.'; return; }
+    let lower,upper,basis;
+    if(proMode){
+      if(!isFinite(ma20)||!isFinite(atr)){ zOut.textContent='Isi MA20 & (opsional) ATR untuk Pro mode.'; return; }
+      lower=ma20-(mulL*atr); upper=ma20-(mulU*atr); basis=`Pro (MA20 ± ATR × [${mulL}; ${mulU}])`;
+    }else{
+      if(isFinite(ma20)){ lower=ma20*0.91; upper=ma20*0.96; basis='Simple (MA20 × 0.91–0.96)'; }
+      else if(isFinite(todayV)){ lower=todayV*0.91; upper=todayV*0.96; basis='Harga (tanpa MA20)'; }
+    }
+    if(lower!=null){
+      const prob=Math.round(probFrom(volPhase,status)*100);
+      zOut.innerHTML=`<b>Zona Akumulasi:</b> ${fmt(Math.min(lower,upper),2)} — ${fmt(Math.max(lower,upper),2)}<br><span class="small">${basis}</span><br>🎯 Probabilitas Harga Menyentuh Zona: <b>${prob}%</b>`;
+    }
+    onChange({
+      ticker:title.value,total:totalI.value,ff:ffI.value,prev:prevI.value,today:todayI.value,
+      vol:volRow.export(),a10:a10Row.export(),a20:a20Row.export(),event:eventI.value,date:dateI.value,
+      ma10:$('#ma10'+idx).value,ma20:$('#ma20'+idx).value,atr:$('#atr'+idx).value,mulL:$('#mulL'+idx).value,mulU:$('#mulU'+idx).value
+    });
+  }
+
+  [title,totalI,ffI,prevI,todayI,eventI,dateI,$('#ma10'+idx),$('#ma20'+idx),$('#atr'+idx),$('#mulL'+idx),$('#mulU'+idx)].forEach(n=>n.addEventListener('input',recalc));
+  volRow.import(data.vol); a10Row.import(data.a10); a20Row.import(data.a20);
+  let proMode=true; // default pro
+  const proBtn = zone.querySelector('.btn'); const simpBtn = zone.querySelectorAll('.btn')[1];
+  proBtn.onclick=()=>{proMode=true; proBtn.classList.remove('ghost'); simpBtn.classList.add('ghost'); recalc();}
+  simpBtn.onclick=()=>{proMode=false; simpBtn.classList.remove('ghost'); proBtn.classList.add('ghost'); recalc();}
+
+  recalc();
+  return card;
+}
+
+function App(){
+  const wrap=$('#wrap'); wrap.innerHTML='';
+  const data=load();
+  data.forEach((d,i)=>{
+    wrap.append(TickerCard(i,d, (updated)=>{ data[i]=updated; save(data); } ));
+  });
+}
+App();
+if('serviceWorker' in navigator){ window.addEventListener('load', ()=>navigator.serviceWorker.register('sw.js')); }
+</script>
+</body>
+</html>
